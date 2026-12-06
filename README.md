@@ -4,7 +4,7 @@ Real-time chord recognition from the microphone, entirely in the browser. It is 
 [lv-chordia](https://pypi.org/project/lv-chordia/) (Jiang et al., *Large-Vocabulary Chord
 Transcription via Chord Structure Decomposition*, ISMIR 2019) to TypeScript + ONNX/WebAssembly.
 
-**Live demo: https://rogerwalt.github.io/live-chords/** (Chrome, Edge, Firefox or Safari; allow microphone access)
+**Live demo: https://rogerwalt.github.io/live-chords/** (allow microphone access when asked)
 
 - Shows the detected chord and how sure the model is (posterior probability).
 - When it's unsure (below a threshold, default 70%), lists the top candidates with their probabilities.
