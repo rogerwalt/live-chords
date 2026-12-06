@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Live Chords</title>
+    <script>
+      // Without COOP/COEP headers (e.g. GitHub Pages) install coi-sw.js, which adds them,
+      // then reload once so the page is cross-origin isolated (needed for threaded inference).
+      (function () {
+        var KEY = "coi-reloaded";
+        if (window.crossOriginIsolated) { try { sessionStorage.removeItem(KEY); } catch (e) {} return; }
+        if (!window.isSecureContext || !("serviceWorker" in navigator)) return;
+        navigator.serviceWorker.register(new URL("coi-sw.js", document.baseURI).href).then(function (reg) {
+          var reload = function () {
+            try { if (sessionStorage.getItem(KEY)) return; sessionStorage.setItem(KEY, "1"); } catch (e) { return; }
+            location.reload();
+          };
+          if (navigator.serviceWorker.controller) { reload(); return; }
+          var sw = reg.installing || reg.waiting || reg.active;
+          if (!sw) return;
+          if (sw.state === "activated") reload();
+          else sw.addEventListener("statechange", function () { if (sw.state === "activated") reload(); });
+        }).catch(function (e) { console.warn("cross-origin isolation service worker:", e); });
+      })();
+    </script>
+  </head>
+  <body>
+    <header>
+      <h1>Live Chords</h1>
+      <button id="start" disabled>Start microphone</button>
+      <button id="clear" class="secondary" title="Reset chord, candidates, tuning and timeline">Clear</button>
+      <span id="status" class="status">Loading…</span>
+      <span class="meter" title="Input level (the mark is the minimum signal)"><span id="level"></span><i id="meter-min"></i></span>
+    </header>
+
+    <main>
+      <section class="card chord-card" aria-live="polite">
+        <div class="label">Chord</div>
+        <div id="chord" class="chord">–</div>
+        <div id="roman" class="roman">&nbsp;</div>
+        <div id="harte" class="harte">&nbsp;</div>
+        <div class="confidence">
+          <div class="bar"><div id="conf-bar"></div></div>
+          <span id="conf-text" class="num">–</span>
+        </div>
+        <!-- always laid out (visibility only toggles) so the card never changes size -->
+        <div id="sure-note" class="sure-note muted"></div>
+        <div id="alternatives" class="alternatives">
+          <div class="label">Not sure: candidates by probability</div>
+          <ol id="candidates"></ol>
+        </div>
+      </section>
+
+      <section class="card tuning-card">
+        <div class="label">Tuning</div>
+        <div id="a4" class="a4 num">A4 = 440.0 Hz</div>
+        <div id="cents" class="cents num">±0.0 ¢ from 440 Hz</div>
+        <div class="gauge" aria-hidden="true">
+          <div class="gauge-scale"><span>−50</span><span>−25</span><span>0</span><span>+25</span><span>+50</span></div>
+          <div class="gauge-track"><div id="needle" class="needle"></div></div>
+        </div>
+        <div id="tune-conf" class="muted">Starting at 440 Hz</div>
+      </section>
+
+      <section class="card stats-card">
+        <div class="label">Stats</div>
+        <dl id="stats" class="stats num"></dl>
+      </section>
+
+      <section class="card key-card">
+        <div class="label">Key</div>
+        <div id="key" class="key">–</div>
+        <div class="confidence">
+          <div class="bar"><div id="key-bar"></div></div>
+          <span id="key-text" class="num">–</span>
+        </div>
+        <div id="key-alt" class="muted key-alt">&nbsp;</div>
+      </section>
+
+      <section class="card timeline-card">
+        <div class="label">Last 30 seconds</div>
+        <div id="timeline" class="timeline"></div>
+        <canvas id="chart" class="chart" aria-label="Signal level and chord certainty over the last 30 seconds"></canvas>
+        <div class="timeline-axis muted num"><span>−30 s</span><span>−20 s</span><span>−10 s</span><span>now</span></div>
+        <div class="chart-legend muted">
+          <span><i class="lg level"></i>Signal level (dBFS)</span>
+          <span><i class="lg sure"></i>Chord certainty</span>
+          <span><i class="lg unsure"></i>below the "unsure" threshold</span>
+          <span><i class="lg gate"></i>Minimum signal: not analysed below</span>
+        </div>
+      </section>
+
+      <section class="card history-card">
+        <div class="label">Heard chords <span class="muted">(newest first)</span></div>
+        <div class="history-scroll">
+          <table class="history num">
+            <thead><tr><th>Time</th><th>Chord</th><th title="Relative to the currently detected key">Numeral</th><th>Label</th><th>Duration</th><th title="Highest probability the model gave this chord during the segment">Certainty (max)</th><th title="Next most likely chords during the segment, by their highest probability">Runner-ups</th></tr></thead>
+            <tbody id="history"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card settings">
+        <div class="label">Settings</div>
+        <label>Models in ensemble
+          <select autocomplete="off" id="cfg-models">
+            <option value="1">1 (fastest)</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="5" selected>5 (as lv-chordia, best, slowest)</option>
+          </select>
+        </label>
+        <label>Chord vocabulary
+          <select autocomplete="off" id="cfg-dict">
+            <option value="submission" selected>Standard (sevenths, inversions)</option>
+            <option value="ismir2017">ISMIR 2017 (no inversions)</option>
+            <option value="full">Full (all chord types)</option>
+          </select>
+        </label>
+        <label>Show candidates below <span id="cfg-unsure-val" class="num">70%</span>
+          <input autocomplete="off" id="cfg-unsure" type="range" min="40" max="95" step="5" value="70" />
+        </label>
+        <label>Minimum signal <span id="cfg-min-val" class="num">−50 dBFS</span>
+          <input autocomplete="off" id="cfg-min" type="range" min="-80" max="-20" step="1" value="-50" />
+        </label>
+        <label>Analysis window <span id="cfg-window-val" class="num">4 s</span>
+          <input autocomplete="off" id="cfg-window" type="range" min="1" max="16" step="0.5" value="4" />
+        </label>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
